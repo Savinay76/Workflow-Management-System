@@ -249,3 +249,16 @@ The application follows a modular architecture in which API route handlers deleg
 `WorkflowDashboard.tsx` maintains a separate, unfiltered `allRequests` dataset for dashboard KPI calculations, while the visible request queue uses the currently selected status filter.
 
 This ensures that KPI totals remain accurate regardless of the active filter.
+
+## Assumptions & Design Decisions
+
+### Architectural & Modularity Decisions
+- **Thin API routes, isolated domain logic:** Route handlers under `src/app/api/**` only parse inputs, resolve actor headers, invoke services, and map errors via `src/lib/api-helpers.ts`. State-transition and RBAC rules live in `src/lib/workflow.ts`, Zod validation in `src/lib/schemas.ts`, SQL queries in `src/lib/requests-service.ts`, and LLM extraction in `src/lib/groq-extractor.ts`.
+- **Decoupled KPI state (`allRequests`):** `WorkflowDashboard.tsx` keeps an unfiltered `allRequests` dataset for the KPI strip (`Total`, `Draft`, `Submitted`, `Approved`, `Rejected`, `Cancelled`) and derives only the rendered queue from `statusFilter`, preventing tab clicks from zeroing out counts.
+- **Server-enforced HTTP semantics:** Errors return consistent envelopes with domain-accurate status codes (`400` malformed/invalid input, `403` role or permission violation, `404` missing record, `409` invalid state transition, `422` schema failure on extracted drafts, `502`/`503` upstream Groq/config errors).
+- **Local-first execution without Docker:** The app runs directly against a local PostgreSQL instance with `next start`?skipping Docker, Redis, and message queues keeps setup fast and avoids container overhead during evaluation.
+
+### Assumptions
+- **Simulated persona headers:** The Creator/Reviewer switcher sends `x-user-id` and `x-user-role` for local evaluation and demoing. Backend guards still enforce permissions; in production, identity would come from verified session tokens or JWTs.
+- **Configurable Groq model availability:** Model IDs are account- and deprecation-scoped on Groq, so `GROQ_MODEL` is read from `.env.local` with `openai/gpt-oss-20b` as the fallback.
+- **Single-node PostgreSQL database:** Schema and queries assume one local PostgreSQL instance (`workflow_management`) with no multi-region replication or background workers.
